@@ -224,6 +224,72 @@ const escapeHtml = (str = '') =>
     .replace(/'/g, '&#039;');
 
 /**
+ * Helper Enkripsi & Dekripsi Link Rahasia (UTF-8 & Emoji-safe Base64URL)
+ * Menyembunyikan isi pesan, nama, lagu, dan nomor WA dari tampilan URL.
+ */
+const encodeConfessData = (data) => {
+  try {
+    const compactPayload = {
+      g: data.gender || 'cewe',
+      t: data.theme || 'pink',
+      e: data.effect || 'hearts',
+      n: (data.name || '').trim(),
+      s: (data.sender || '').trim() || 'Seseorang',
+      p1: data.p1 || '',
+      p2: data.p2 || '',
+      p3: data.p3 || '',
+      w: (data.wa || '').replace(/[^0-9]/g, ''),
+      wr: data.waReply || 'Hai, aku terima confess kamu! ❤️',
+    };
+    if (data.photo && data.photo.trim()) compactPayload.ph = data.photo.trim();
+    if (data.music && data.music.trim()) compactPayload.m = data.music.trim();
+
+    const jsonStr = JSON.stringify(compactPayload);
+    const bytes = new TextEncoder().encode(jsonStr);
+    let binary = '';
+    bytes.forEach((b) => {
+      binary += String.fromCharCode(b);
+    });
+
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  } catch (err) {
+    console.error('Gagal mengenkripsi data link:', err);
+    return '';
+  }
+};
+
+const decodeConfessData = (encoded) => {
+  try {
+    let base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    while (base64.length % 4) {
+      base64 += '=';
+    }
+    const binary = atob(base64);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const jsonStr = new TextDecoder().decode(bytes);
+    const d = JSON.parse(jsonStr);
+
+    return {
+      gender: d.g || 'cewe',
+      theme: d.t || 'pink',
+      effect: d.e || 'hearts',
+      name: d.n || '',
+      sender: d.s || 'Seseorang',
+      p1: d.p1 || '',
+      p2: d.p2 || '',
+      p3: d.p3 || '',
+      photo: d.ph || '',
+      music: d.m || '',
+      wa: d.w || '',
+      waReply: d.wr || 'Hai, aku terima confess kamu! ❤️',
+    };
+  } catch (err) {
+    console.error('Gagal membaca link rahasia:', err);
+    return null;
+  }
+};
+
+/**
  * Generator Standalone HTML v3
  * Menghasilkan 1 file HTML lengkap yang bisa langsung dibuka di browser mana pun.
  */
@@ -939,24 +1005,14 @@ const Builder = ({ onPreview }) => {
     }
 
     const baseUrl = window.location.origin + window.location.pathname;
-    const params = new URLSearchParams({
-      mode: 'view',
-      gender: formData.gender,
-      theme: formData.theme,
-      effect: formData.effect,
-      name: formData.name.trim(),
-      sender: formData.sender.trim() || 'Seseorang',
-      p1: formData.p1,
-      p2: formData.p2,
-      p3: formData.p3,
-      wa: formData.wa.replace(/[^0-9]/g, ''),
-      waReply: formData.waReply,
-    });
+    const secretCode = encodeConfessData(formData);
 
-    if (formData.photo.trim()) params.set('photo', formData.photo.trim());
-    if (formData.music.trim()) params.set('music', formData.music.trim());
+    if (!secretCode) {
+      setErrorMsg('Terjadi kesalahan saat membuat link rahasia. Coba lagi ya.');
+      return;
+    }
 
-    setGeneratedLink(`${baseUrl}?${params.toString()}`);
+    setGeneratedLink(`${baseUrl}?c=${secretCode}`);
     setStep(4);
   };
 
@@ -1390,6 +1446,17 @@ export default function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const secretCode = params.get('c');
+
+    if (secretCode) {
+      const decoded = decodeConfessData(secretCode);
+      if (decoded) {
+        setUrlViewData(decoded);
+        return;
+      }
+    }
+
+    // Tetap mendukung format link lama agar link sebelumnya tidak rusak
     if (params.get('mode') === 'view' || params.has('name')) {
       setUrlViewData({
         gender: params.get('gender') || 'cewe',
